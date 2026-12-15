@@ -4,6 +4,18 @@ import type { Dialog } from '../Dialog';
 import { RequestSender } from '../RequestSender';
 import type { IncomingResponse, OutgoingRequest } from '../SIPMessage';
 import * as Transactions from '../Transactions';
+import { Logger } from '../Logger';
+
+const logger = new Logger('DialogRequestSender');
+
+/**
+ * What the 491 handling reads from the dialog owner when it is an RTCSession
+ * (C5 extension).
+ */
+type SessionLike = {
+	readonly direction?: string | null;
+	readonly connection?: { readonly signalingState?: string } | null;
+};
 
 /**
  * The callbacks a dialog request sender reports to the applicant. Every one of
@@ -129,21 +141,64 @@ export class DialogRequestSender {
 			response.status_code === 491
 		) {
 			if (this.#reattempt) {
+				logger.warn('receiveResponse: received 491 once again');
 				this.#eventHandlers.onErrorResponse(response);
 			} else {
-				// NOTE: The dialog always has a local sequence number here, since
-				// `Dialog.sendRequest()` created the request being retried.
-				const local_seqnum = (this.#dialog.local_seqnum ?? 0) + 1;
+				const sess = this.#dialog.owner as SessionLike;
+				// RFC 3261 14.1, UAC receives 491: if it owns the Call-ID (it sent
+				// the initial INVITE) wait 2.1 to 4 s, otherwise 0 to 2 s.
+				let tmo = sess?.direction === 'outgoing' ? 2100 : 100;
 
-				this.#dialog.local_seqnum = local_seqnum;
-				this.#request.cseq = local_seqnum;
+				tmo = Math.floor(tmo + 1900 * Math.random());
+				logger.debug(
+					`receiveResponse: received 491: ${JSON.stringify({
+						cseq: response?.cseq,
+						sess_direction: sess?.direction,
+						tmo,
+						signalingState: sess?.connection?.signalingState,
+					})}`
+				);
 
 				setTimeout(() => {
 					if (!this.#dialog.isTerminated()) {
+						if (
+							this.#request.body &&
+							this.#request.body.indexOf('\no=') > 0 &&
+							sess?.connection?.signalingState !== 'have-local-offer'
+						) {
+							logger.warn(
+								`another sdp exchange occurred after 491: ${JSON.stringify({
+									cseq: response?.cseq,
+									signalingState: sess?.connection?.signalingState,
+								})}`
+							);
+
+							return;
+						}
+
 						this.#reattempt = true;
+
+						// NOTE: The dialog always has a local sequence number here, since
+						// `Dialog.sendRequest()` created the request being retried.
+						const local_seqnum = (this.#dialog.local_seqnum ?? 0) + 1;
+
+						this.#dialog.local_seqnum = local_seqnum;
+						this.#request.cseq = local_seqnum;
+						this.#request.setHeader(
+							'cseq',
+							`${local_seqnum} ${this.#request.method}`
+						);
+						logger.debug(
+							`second attempt on 491: ${JSON.stringify({
+								cseq: response?.cseq,
+								request_cseq: this.#request.cseq,
+								local_seqnum: this.#dialog.local_seqnum,
+								signalingState: sess?.connection?.signalingState,
+							})}`
+						);
 						this.send();
 					}
-				}, 1000);
+				}, tmo);
 			}
 		} else if (response.status_code >= 200 && response.status_code < 300) {
 			this.#eventHandlers.onSuccessResponse(response);
