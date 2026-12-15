@@ -384,7 +384,7 @@ export type InitCallback = (session: RTCSession) => void;
 
 // What the two re-offer helpers take. The methods built on them are the
 // public surface; this is only how they talk to each other.
-type ReofferOptions = {
+export type ReofferOptions = {
 	extraHeaders?: string[] | null;
 	eventHandlers?: {
 		succeeded?: (response?: IncomingResponse) => void;
@@ -392,7 +392,7 @@ type ReofferOptions = {
 	} | null;
 	rtcOfferConstraints?: RTCOfferOptions | null;
 	/**
-	 * Whether the UPDATE carries an offer of its own. Only `#sendUpdate()`
+	 * Whether the UPDATE carries an offer of its own. Only `_sendUpdate()`
 	 * looks at it.
 	 */
 	sdpOffer?: boolean;
@@ -680,6 +680,90 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		);
 	}
 
+	/*
+	 * Access for subclasses such as NonRTCSession (C5 extension).
+	 *
+	 * The overridable steps are `_createRTCConnection()`,
+	 * `_sendInitialRequest()`, `_sendReinvite()` and `_sendUpdate()`.
+	 */
+
+	protected get _status(): Status {
+		return this.#status;
+	}
+
+	protected set _status(status: Status) {
+		this.#status = status;
+	}
+
+	protected get _request(): IncomingRequest | OutgoingRequest | null {
+		return this.#request;
+	}
+
+	protected set _request(request: IncomingRequest | OutgoingRequest | null) {
+		this.#request = request;
+	}
+
+	protected get _connection(): RTCPeerConnectionDeprecated | null {
+		return this.#connection;
+	}
+
+	protected set _connection(connection: RTCPeerConnectionDeprecated | null) {
+		this.#connection = connection;
+	}
+
+	protected get _connectionPromiseQueue(): Promise<unknown> {
+		return this.#connectionPromiseQueue;
+	}
+
+	protected set _connectionPromiseQueue(queue: Promise<unknown>) {
+		this.#connectionPromiseQueue = queue;
+	}
+
+	protected get _rtcOfferConstraints(): RTCOfferOptions | null {
+		return this.#rtcOfferConstraints;
+	}
+
+	protected get _sessionTimers(): {
+		readonly running: boolean;
+		readonly currentExpires: number | null;
+		readonly refresher: boolean;
+	} {
+		return this.#sessionTimers;
+	}
+
+	protected set _localMediaStream(stream: MediaStream | null) {
+		this.#localMediaStream = stream;
+	}
+
+	protected set _localMediaStreamLocallyGenerated(generated: boolean) {
+		this.#localMediaStreamLocallyGenerated = generated;
+	}
+
+	protected _createLocalDescription(
+		type: 'offer' | 'answer',
+		constraints: RTCOfferOptions | null
+	): Promise<string> {
+		return this.#createLocalDescription(type, constraints);
+	}
+
+	protected _mangleOffer(sdp: string): string {
+		return this.#mangleOffer(sdp);
+	}
+
+	protected _handleSessionTimersInIncomingResponse(
+		response: IncomingResponse
+	): void {
+		this.#handleSessionTimersInIncomingResponse(response);
+	}
+
+	protected _receiveInviteResponse(response: IncomingResponse): void {
+		this.#receiveInviteResponse(response);
+	}
+
+	protected _connecting(request: IncomingRequest | OutgoingRequest): void {
+		this.#connecting(request);
+	}
+
 	isInProgress(): boolean {
 		switch (this.#status) {
 			case Status.NULL:
@@ -857,7 +941,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		this.#id = `${this.#request.call_id}${this.#from_tag}`;
 
 		// Create a new RTCPeerConnection instance.
-		this.#createRTCConnection(pcConfig, rtcConstraints);
+		this._createRTCConnection(pcConfig, rtcConstraints);
 
 		// Set internal properties.
 		this.#direction = 'outgoing';
@@ -871,7 +955,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 
 		this.#newRTCSession('local', this.#request);
 
-		this.#sendInitialRequest(
+		this._sendInitialRequest(
 			mediaConstraints,
 			rtcOfferConstraints,
 			mediaStream
@@ -1118,7 +1202,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 
 		// Create a new RTCPeerConnection instance.
 		// TODO: This may throw an error, should react.
-		this.#createRTCConnection(pcConfig, rtcConstraints);
+		this._createRTCConnection(pcConfig, rtcConstraints);
 
 		Promise.resolve()
 			// Handle local MediaStream.
@@ -1693,13 +1777,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		};
 
 		if (options.useUpdate) {
-			this.#sendUpdate({
+			this._sendUpdate({
 				sdpOffer: true,
 				eventHandlers,
 				extraHeaders: options.extraHeaders,
 			});
 		} else {
-			this.#sendReinvite({
+			this._sendReinvite({
 				eventHandlers,
 				extraHeaders: options.extraHeaders,
 			});
@@ -1745,13 +1829,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		};
 
 		if (options.useUpdate) {
-			this.#sendUpdate({
+			this._sendUpdate({
 				sdpOffer: true,
 				eventHandlers,
 				extraHeaders: options.extraHeaders,
 			});
 		} else {
-			this.#sendReinvite({
+			this._sendReinvite({
 				eventHandlers,
 				extraHeaders: options.extraHeaders,
 			});
@@ -1794,14 +1878,14 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		this.#setLocalMediaStatus();
 
 		if (options.useUpdate) {
-			this.#sendUpdate({
+			this._sendUpdate({
 				sdpOffer: true,
 				eventHandlers,
 				rtcOfferConstraints,
 				extraHeaders: options.extraHeaders,
 			});
 		} else {
-			this.#sendReinvite({
+			this._sendReinvite({
 				eventHandlers,
 				rtcOfferConstraints,
 				extraHeaders: options.extraHeaders,
@@ -2347,7 +2431,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		}, Timers.TIMER_H);
 	}
 
-	#createRTCConnection(
+	protected _createRTCConnection(
 		pcConfig: RTCConfiguration,
 		rtcConstraints: object | null
 	): void {
@@ -3268,7 +3352,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 	/**
 	 * Initial Request Sender
 	 */
-	#sendInitialRequest(
+	protected _sendInitialRequest(
 		mediaConstraints: MediaStreamConstraints,
 		rtcOfferConstraints: RTCOfferOptions | null,
 		mediaStream: MediaStream | null
@@ -3652,7 +3736,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 	/**
 	 * Send Re-INVITE
 	 */
-	#sendReinvite(options: ReofferOptions = {}): void {
+	protected _sendReinvite(options: ReofferOptions = {}): void {
 		logger.debug('sendReinvite()');
 
 		const extraHeaders = Utils.cloneArray(options.extraHeaders);
@@ -3787,7 +3871,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 	/**
 	 * Send UPDATE
 	 */
-	#sendUpdate(options: ReofferOptions = {}): void {
+	protected _sendUpdate(options: ReofferOptions = {}): void {
 		logger.debug('sendUpdate()');
 
 		const extraHeaders = Utils.cloneArray(options.extraHeaders);
@@ -4170,9 +4254,9 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				logger.debug('runSessionTimer() | sending session refresh request');
 
 				if (this.#sessionTimers.refreshMethod === JsSIP_C.UPDATE) {
-					this.#sendUpdate();
+					this._sendUpdate();
 				} else {
-					this.#sendReinvite();
+					this._sendReinvite();
 				}
 			}, expires! * 500); // Half the given interval (as the RFC states).
 		}
