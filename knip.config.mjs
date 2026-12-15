@@ -29,6 +29,8 @@ const config = {
 		'src/RTCSession/DTMF.ts',
 		'src/RTCSession/Info.ts',
 		'src/RTCSession/ReferSubscriber.ts',
+		// C5 extensions, used by applications.
+		'src/NonRTCSession.ts',
 	],
 	ignoreDependencies: [
 		// Imported as `events`, which Knip takes as the Node.js built-in module,
