@@ -122,7 +122,7 @@ export class NonInviteClientTransaction extends EnhancedEventEmitter<ClientTrans
 
 		let via = `SIP/2.0/${this.transport.via_transport}`;
 
-		via += ` ${context.viaHost};branch=${this.id}`;
+		via += ` ${context.viaHost};alias;rport;branch=${this.id}`;
 
 		this.request.setHeader('via', via);
 	}
@@ -235,7 +235,7 @@ export class InviteClientTransaction extends EnhancedEventEmitter<ClientTransact
 
 		let via = `SIP/2.0/${this.transport.via_transport}`;
 
-		via += ` ${context.viaHost};branch=${this.id}`;
+		via += ` ${context.viaHost};alias;rport;branch=${this.id}`;
 
 		this.request.setHeader('via', via);
 	}
@@ -426,7 +426,7 @@ export class AckClientTransaction extends EnhancedEventEmitter<ClientTransaction
 
 		let via = `SIP/2.0/${this.transport.via_transport}`;
 
-		via += ` ${context.viaHost};branch=${this.id}`;
+		via += ` ${context.viaHost};alias;rport;branch=${this.id}`;
 
 		this.request.setHeader('via', via);
 	}
