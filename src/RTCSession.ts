@@ -444,6 +444,11 @@ export type InfoEvent = {
 	 * The INFO request.
 	 */
 	request: IncomingRequest | OutgoingRequest | undefined;
+	/**
+	 * The response to an INFO sent by a NonRTCSession, when it carries a
+	 * body (C5 extension).
+	 */
+	response?: IncomingResponse;
 };
 
 /**
@@ -1038,6 +1043,17 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 
 	protected _connecting(request: IncomingRequest | OutgoingRequest): void {
 		this.#connecting(request);
+	}
+
+	protected get _ua(): UACore {
+		return this.#ua;
+	}
+
+	/**
+	 * An INFO handler wired to this session, as `sendInfo()` uses it.
+	 */
+	protected _createInfo(): RTCSession_Info {
+		return this.#createInfo();
 	}
 
 	/**

@@ -9,6 +9,9 @@ import { URI } from './URI';
 import * as Utils from './Utils';
 import { WebSocketInterface } from './WebSocketInterface';
 
+// Registers the session class of calls placed with `nonrtc` (C5 extension).
+import './NonRTCSession';
+
 export { C, Exceptions, Grammar, Utils };
 export { NameAddrHeader, RTCSession, UA, URI, WebSocketInterface };
 export type { Socket, WeightedSocket } from './Socket';

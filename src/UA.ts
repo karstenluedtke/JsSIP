@@ -51,6 +51,21 @@ import { createRandomToken } from './Utils';
 const logger = new Logger('UA');
 
 /**
+ * Creates the session of a call placed with `nonrtc` (C5 extension). The
+ * NonRTCSession module sets it when it is loaded: importing that module here
+ * would close an import cycle, since NonRTCSession extends RTCSession, which
+ * needs this module while it is being loaded.
+ */
+let nonRTCSessionFactory: ((ua: UA) => RTCSession) | undefined;
+
+/**
+ * @internal
+ */
+export function setNonRTCSessionFactory(factory: (ua: UA) => RTCSession): void {
+	nonRTCSessionFactory = factory;
+}
+
+/**
  * How long stop() waits for the transactions pending at that moment, so that
  * the requests it sends (un-REGISTER, BYE, un-SUBSCRIBE) get a chance to be
  * answered before the transport goes away.
@@ -358,6 +373,11 @@ export type CallOptions = AnswerOptions & {
 	 * Display name of the From header field.
 	 */
 	fromDisplayName?: string;
+	/**
+	 * Place a call without WebRTC media, a `NonRTCSession`, e.g. for
+	 * CSTA call control (C5 extension).
+	 */
+	nonrtc?: boolean;
 };
 
 /**
@@ -987,7 +1007,17 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 	call(target: string | URI, options?: CallOptions): RTCSession {
 		logger.debug('call()');
 
-		const session = new RTCSession(this);
+		let session: RTCSession;
+
+		if (options?.nonrtc) {
+			if (!nonRTCSessionFactory) {
+				throw new Error('NonRTCSession is not loaded');
+			}
+
+			session = nonRTCSessionFactory(this);
+		} else {
+			session = new RTCSession(this);
+		}
 
 		this.#handleRTCSession(session);
 		session.connect(target, options);
