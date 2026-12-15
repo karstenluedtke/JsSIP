@@ -2460,7 +2460,9 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 
 						if (contentType?.match(/^application\/dtmf-relay/i)) {
 							this.#createDTMF().init_incoming(request);
-						} else if (contentType !== undefined) {
+						} else if (contentType !== undefined || !request.body) {
+							// RFC 2976, 2.2, Table 1:
+							// Content-Type is not mandatory for Content-Length: 0
 							this.#createInfo().init_incoming(request);
 						} else {
 							request.reply(415);
