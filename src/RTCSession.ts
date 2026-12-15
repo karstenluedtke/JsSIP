@@ -1142,9 +1142,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 
 				this.#localMediaStream = stream ?? null;
 				if (stream) {
-					stream.getTracks().forEach(track => {
-						this.#connection!.addTrack(track, stream);
-					});
+					this.#addTracksAudioFirst(stream);
 				}
 			})
 			// Set remote description.
@@ -2308,6 +2306,24 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		});
 	}
 
+	/**
+	 * Add the tracks of the stream to the connection, audio tracks first, so
+	 * that the audio transceivers come first (C5 extension).
+	 */
+	#addTracksAudioFirst(stream: MediaStream): void {
+		const tracks = [
+			...stream.getAudioTracks(),
+			...stream.getVideoTracks(),
+			...stream
+				.getTracks()
+				.filter(track => track.kind !== 'audio' && track.kind !== 'video'),
+		];
+
+		for (const track of tracks) {
+			this.#connection!.addTrack(track, stream);
+		}
+	}
+
 	#createLocalDescription(
 		type: 'offer' | 'answer',
 		constraints: RTCOfferOptions | null
@@ -3110,9 +3126,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				this.#localMediaStream = stream ?? null;
 
 				if (stream) {
-					stream.getTracks().forEach(track => {
-						this.#connection!.addTrack(track, stream);
-					});
+					this.#addTracksAudioFirst(stream);
 				}
 
 				// TODO: should this be triggered here?
