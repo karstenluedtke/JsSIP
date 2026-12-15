@@ -515,6 +515,20 @@ export type SipEventEvent = {
 };
 
 /**
+ * Reported for an incoming INVITE with Replaces whose dialog the UA does not
+ * know. A listener may set `session` to the RTCSession that is to receive
+ * the INVITE (C5 extension).
+ */
+export type SessionNeededEvent = {
+	originator: 'remote';
+	call_id: string;
+	from_tag?: string;
+	to_tag?: string;
+	early_only?: true;
+	session: RTCSession | null;
+};
+
+/**
  * The events a {@link UA} emits.
  */
 export type UAEventMap = {
@@ -582,6 +596,11 @@ export type UAEventMap = {
 	 *   declines it by doing nothing, which answers 405.
 	 */
 	newSubscribe: [event: SipEventEvent];
+	/**
+	 * An INVITE with Replaces arrived for a dialog the UA does not know
+	 * (C5 extension).
+	 */
+	sessionNeeded: [event: SessionNeededEvent];
 	/**
 	 * @internal
 	 */
@@ -1524,7 +1543,26 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 							if (dialog) {
 								dialog.receiveReplaces(request);
 							} else {
-								request.reply(481);
+								// Let the application provide the session (C5 extension).
+								const e: SessionNeededEvent = {
+									originator: 'remote',
+									call_id: replaces.call_id,
+									from_tag: replaces.from_tag,
+									to_tag: replaces.to_tag,
+									early_only: replaces.early_only,
+									session: null,
+								};
+
+								logger.debug('emit "sessionNeeded"');
+								this.emit('sessionNeeded', e);
+
+								if (!e.session) {
+									request.reply(481);
+								} else if (e.session.isEnded()) {
+									request.reply(603);
+								} else {
+									e.session.receiveReplaces(request);
+								}
 							}
 						} else {
 							session = new RTCSession(this);
