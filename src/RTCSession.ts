@@ -299,6 +299,11 @@ export type InfoEvent = {
 	originator: Originator;
 	info: RTCSession_Info;
 	request: IncomingRequest | OutgoingRequest | undefined;
+	/**
+	 * The response to an INFO sent by a NonRTCSession, when it carries a
+	 * body (C5 extension).
+	 */
+	response?: IncomingResponse;
 };
 
 /**

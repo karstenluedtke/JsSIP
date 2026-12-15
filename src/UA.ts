@@ -21,6 +21,7 @@ import type {
 	UnregisterOptions,
 } from './Registrator';
 import { RTCSession } from './RTCSession';
+import { NonRTCSession } from './NonRTCSession';
 import type {
 	AnswerOptions,
 	RTCSessionEventMap,
@@ -420,6 +421,11 @@ export type CallOptions = AnswerOptions & {
 	 * Display name of the From header field.
 	 */
 	fromDisplayName?: string;
+	/**
+	 * Place a call without WebRTC media, a {@link NonRTCSession}, e.g. for
+	 * CSTA call control (C5 extension).
+	 */
+	nonrtc?: boolean;
 };
 
 /**
@@ -913,7 +919,9 @@ export class UA extends EventEmitter<UAEventMap> {
 	call(target: string | URI, options?: CallOptions): RTCSession {
 		logger.debug('call()');
 
-		const session = new RTCSession(this);
+		const session = options?.nonrtc
+			? new NonRTCSession(this)
+			: new RTCSession(this);
 
 		session.connect(target, options);
 
