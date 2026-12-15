@@ -1077,7 +1077,8 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		if (
 			!mediaStream &&
 			!peerHasAudioLine &&
-			!rtcOfferConstraints.offerToReceiveAudio
+			!rtcOfferConstraints.offerToReceiveAudio &&
+			!this.#late_sdp
 		) {
 			mediaConstraints.audio = false;
 		}
@@ -1086,7 +1087,8 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		if (
 			!mediaStream &&
 			!peerHasVideoLine &&
-			!rtcOfferConstraints.offerToReceiveVideo
+			!rtcOfferConstraints.offerToReceiveVideo &&
+			!this.#late_sdp
 		) {
 			mediaConstraints.video = false;
 		}
