@@ -502,6 +502,8 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 	#videoMuted: boolean;
 	#localHold: boolean;
 	#remoteHold: boolean;
+	// REFER received without being put on hold before (C5 extension).
+	#referWithoutHold: boolean;
 
 	#sessionTimers: {
 		enabled: boolean;
@@ -584,6 +586,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		this.#videoMuted = false;
 		this.#localHold = false;
 		this.#remoteHold = false;
+		this.#referWithoutHold = false;
 
 		// Session Timers (RFC 4028).
 		this.#sessionTimers = {
@@ -2707,8 +2710,9 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		// Request without SDP.
 		if (!request.body) {
 			this.#late_sdp = true;
-			if (this.#remoteHold) {
+			if (this.#remoteHold || this.#referWithoutHold) {
 				this.#remoteHold = false;
+				this.#referWithoutHold = false;
 				this.#onunhold('remote');
 			}
 			this.#connectionPromiseQueue = this.#connectionPromiseQueue
@@ -3009,8 +3013,9 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 					throw new Error('terminated');
 				}
 
-				if (this.#remoteHold === true && hold === false) {
+				if ((this.#remoteHold || this.#referWithoutHold) && hold === false) {
 					this.#remoteHold = false;
+					this.#referWithoutHold = false;
 					this.#onunhold('remote');
 				} else if (this.#remoteHold === false && hold === true) {
 					this.#remoteHold = true;
@@ -3108,6 +3113,8 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 			) {
 				return false;
 			}
+
+			this.#referWithoutHold = !this.#remoteHold;
 
 			const session = new RTCSession(this.ua);
 
