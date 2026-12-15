@@ -653,6 +653,18 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		return this.#status;
 	}
 
+	/**
+	 * Whether the given Content-Type is not one this session accepts for a
+	 * session description: `application/sdp`, with or without parameters
+	 * (C5 extension).
+	 */
+	isWrongContentType(contentType: string | undefined): boolean {
+		return (
+			contentType !== 'application/sdp' &&
+			!contentType?.startsWith('application/sdp;')
+		);
+	}
+
 	isInProgress(): boolean {
 		switch (this.#status) {
 			case Status.NULL:
@@ -860,7 +872,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 			: undefined;
 
 		// Check body and content type.
-		if (request.body && contentType !== 'application/sdp') {
+		if (request.body && this.isWrongContentType(contentType)) {
 			request.reply(415);
 
 			return;
@@ -2595,7 +2607,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		}
 
 		// Request with SDP.
-		if (contentType !== 'application/sdp') {
+		if (this.isWrongContentType(contentType)) {
 			logger.debug('invalid Content-Type');
 			request.reply(415);
 
@@ -2688,7 +2700,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 			return;
 		}
 
-		if (contentType !== 'application/sdp') {
+		if (this.isWrongContentType(contentType)) {
 			logger.debug('invalid Content-Type');
 
 			request.reply(415);
@@ -3433,7 +3445,9 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				return;
 			} else if (
 				!response.hasHeader('Content-Type') ||
-				response.getHeader('Content-Type')!.toLowerCase() !== 'application/sdp'
+				this.isWrongContentType(
+					response.getHeader('Content-Type')!.toLowerCase()
+				)
 			) {
 				onFailed.call(this);
 
@@ -3586,8 +3600,9 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 					return;
 				} else if (
 					!response.hasHeader('Content-Type') ||
-					response.getHeader('Content-Type')!.toLowerCase() !==
-						'application/sdp'
+					this.isWrongContentType(
+						response.getHeader('Content-Type')!.toLowerCase()
+					)
 				) {
 					onFailed.call(this);
 
