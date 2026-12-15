@@ -10,6 +10,7 @@ import { Logger } from './Logger';
 import { NameAddrHeader } from './NameAddrHeader';
 import { RequestSender } from './RequestSender';
 import { type IncomingResponse, OutgoingRequest } from './SIPMessage';
+import type { SocketError } from './Transport';
 import type { UACore } from './UACore';
 import { URI } from './URI';
 import * as Utils from './Utils';
@@ -68,6 +69,11 @@ export type UnregisteredEvent = {
 	 * a positive response to an un-REGISTER removed the binding.
 	 */
 	cause?: Cause | null;
+	/**
+	 * The error the socket reported, when a transport error caused the event
+	 * (C5 extension).
+	 */
+	socketerror?: SocketError;
 };
 
 /**
@@ -284,7 +290,11 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 		});
 
 		requestSender.on('@transporterror', () => {
-			this.#registrationFailure(null, Cause.CONNECTION_ERROR);
+			this.#registrationFailure(
+				null,
+				Cause.CONNECTION_ERROR,
+				this.#socketErrorData()
+			);
 		});
 
 		// Increase the CSeq on authentication.
@@ -508,7 +518,7 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 		});
 
 		requestSender.on('@transporterror', () => {
-			this.#unregistered(null, Cause.CONNECTION_ERROR);
+			this.#unregistered(null, Cause.CONNECTION_ERROR, this.#socketErrorData());
 		});
 
 		// Increase the CSeq on authentication.
@@ -570,9 +580,22 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 		}
 	}
 
-	#registrationFailure(response: IncomingResponse | null, cause: Cause): void {
+	#registrationFailure(
+		response: IncomingResponse | null,
+		cause: Cause,
+		data?: { socketerror?: SocketError }
+	): void {
 		this.#registering = false;
+		logger.debug(
+			`registrationFailure: ${String(cause)}, data: ${
+				data ? JSON.stringify(data) : 'none'
+			}`
+		);
+
+		const lowerlayerdata = data || {};
+
 		this.emit('@registrationfailed', {
+			...lowerlayerdata,
 			response: response || null,
 			cause,
 		});
@@ -580,18 +603,33 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 		if (this.#registered) {
 			this.#registered = false;
 			this.emit('@unregistered', {
+				...lowerlayerdata,
 				response: response || null,
 				cause,
 			});
 		}
 	}
 
-	#unregistered(response: IncomingResponse | null, cause?: Cause): void {
+	#unregistered(
+		response: IncomingResponse | null,
+		cause?: Cause,
+		data?: { socketerror?: SocketError }
+	): void {
 		this.#registering = false;
 		this.#registered = false;
+
+		const lowerlayerdata = data || {};
+
 		this.emit('@unregistered', {
+			...lowerlayerdata,
 			response: response || null,
 			cause: cause || null,
 		});
+	}
+
+	#socketErrorData(): { socketerror?: SocketError } | undefined {
+		const socketerror = this.#ua.transport.socket_error;
+
+		return socketerror ? { socketerror } : undefined;
 	}
 }
