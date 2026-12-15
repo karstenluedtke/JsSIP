@@ -36,6 +36,7 @@ import {
 } from './SIPMessage';
 import type { Socket, WeightedSocket } from './Socket';
 import { Subscriber, type SubscriberOptions } from './Subscriber';
+import { type SubscribeOptions, Subscription } from './Subscription';
 import * as Transactions from './Transactions';
 import {
 	Transport,
@@ -678,6 +679,8 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 	#autoRegister?: boolean;
 	#dialogs: Map<string, Dialog> = new Map();
 	#sessions: Map<string, RTCSession> = new Map();
+	// C5 subscriptions (subscribeC5()), by id.
+	#subscriptions: Map<string, Subscription> = new Map();
 	// Subscriber instances with a subscription sent or established.
 	#subscribers: Set<Subscriber> = new Set();
 	#transport: Transport;
@@ -1026,6 +1029,29 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 	}
 
 	/**
+	 * Subscribe to an event package, C5 version: the Subscription refreshes
+	 * itself and ends on a NOTIFY with Subscription-State terminated
+	 * (C5 extension).
+	 *
+	 * @throws
+	 * - `TypeError` if the target is not a valid one.
+	 */
+	subscribeC5(
+		target: string | URI,
+		event: string,
+		options?: SubscribeOptions
+	): Subscription {
+		logger.debug('subscribeC5()');
+
+		const subs = new Subscription(this, target, event);
+
+		this.#handleSubscription(subs);
+		subs.subscribe(options);
+
+		return subs;
+	}
+
+	/**
 	 * Send a SIP MESSAGE.
 	 *
 	 * @throws
@@ -1135,6 +1161,12 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 				session.terminate(options);
 			}
 		}
+
+		for (const subscription of this.#subscriptions.values()) {
+			if (!subscription.isEnded()) {
+				subscription.terminate(options);
+			}
+		}
 	}
 
 	/**
@@ -1173,6 +1205,15 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 
 			try {
 				subscriber.terminate();
+			} catch (error) {}
+		}
+
+		// Terminate every C5 subscription.
+		for (const [id, subscription] of this.#subscriptions) {
+			logger.debug(`terminating subscription ${id}`);
+
+			try {
+				subscription.terminate();
 			} catch (error) {}
 		}
 
@@ -1445,6 +1486,19 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 		});
 	}
 
+	/**
+	 * Track a C5 subscription from its acceptance to its end (C5 extension).
+	 */
+	#handleSubscription(subscription: Subscription): void {
+		subscription.on('@new', () => {
+			this.#subscriptions.set(subscription.id, subscription);
+		});
+
+		subscription.on('@closed', () => {
+			this.#subscriptions.delete(subscription.id);
+		});
+	}
+
 	#handleRTCSession(session: RTCSession): void {
 		session.on('@newsession', spawned => {
 			this.#handleRTCSession(spawned);
@@ -1674,9 +1728,13 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 			if (dialog) {
 				dialog.receiveRequest(request);
 			} else if (method === Method.NOTIFY) {
-				session = this.#findSession(request);
+				const subscription = this.#findSubscription(request);
 
-				if (session) {
+				session = subscription ? null : this.#findSession(request);
+
+				if (subscription) {
+					subscription.receiveRequest(request);
+				} else if (session) {
 					session.receiveRequest(request);
 				} else {
 					const subscriber = this.#findEarlyNotifySubscriber(request);
@@ -1792,6 +1850,25 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 	/**
 	 * Get the session to which the request belongs to, if any.
 	 */
+	/**
+	 * Get the C5 subscription to which the request belongs to, if any.
+	 */
+	#findSubscription({
+		call_id,
+		from_tag,
+		to_tag,
+	}: {
+		call_id?: string;
+		from_tag?: string | null;
+		to_tag?: string | null;
+	}): Subscription | null {
+		return (
+			this.#subscriptions.get(`${call_id}${from_tag}`) ??
+			this.#subscriptions.get(`${call_id}${to_tag}`) ??
+			null
+		);
+	}
+
 	#findSession({
 		call_id,
 		from_tag,
