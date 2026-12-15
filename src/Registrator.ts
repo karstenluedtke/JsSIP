@@ -5,6 +5,7 @@
  */
 
 import type { UA } from './UA';
+import type { SocketError } from './Transport';
 import * as JsSIP_C from './Constants';
 import { Logger } from './Logger';
 import { RequestSender } from './RequestSender';
@@ -69,6 +70,11 @@ export type UnregisteredEvent = {
 	 * a positive response to an un-REGISTER removed the binding.
 	 */
 	cause?: JsSIP_C.causes | null;
+	/**
+	 * The error the socket reported, when a transport error caused the event
+	 * (C5 extension).
+	 */
+	socketerror?: SocketError;
 };
 
 /**
@@ -258,7 +264,11 @@ export class Registrator {
 				this.#registrationFailure(null, JsSIP_C.causes.REQUEST_TIMEOUT);
 			},
 			onTransportError: () => {
-				this.#registrationFailure(null, JsSIP_C.causes.CONNECTION_ERROR);
+				this.#registrationFailure(
+					null,
+					JsSIP_C.causes.CONNECTION_ERROR,
+					this.#socketErrorData()
+				);
 			},
 			// Increase the CSeq on authentication.
 			onAuthenticated: () => {
@@ -488,7 +498,11 @@ export class Registrator {
 				this.#unregistered(null, JsSIP_C.causes.REQUEST_TIMEOUT);
 			},
 			onTransportError: () => {
-				this.#unregistered(null, JsSIP_C.causes.CONNECTION_ERROR);
+				this.#unregistered(
+					null,
+					JsSIP_C.causes.CONNECTION_ERROR,
+					this.#socketErrorData()
+				);
 			},
 			// Increase the CSeq on authentication.
 			onAuthenticated: () => {
@@ -547,10 +561,20 @@ export class Registrator {
 
 	#registrationFailure(
 		response: IncomingResponse | null,
-		cause: JsSIP_C.causes
+		cause: JsSIP_C.causes,
+		data?: { socketerror?: SocketError }
 	): void {
 		this.#registering = false;
+		logger.debug(
+			`registrationFailure: ${String(cause)}, data: ${
+				data ? JSON.stringify(data) : 'none'
+			}`
+		);
+
+		const lowerlayerdata = data || {};
+
 		this.#ua.registrationFailed({
+			...lowerlayerdata,
 			response: response || null,
 			cause,
 		});
@@ -558,6 +582,7 @@ export class Registrator {
 		if (this.#registered) {
 			this.#registered = false;
 			this.#ua.unregistered({
+				...lowerlayerdata,
 				response: response || null,
 				cause,
 			});
@@ -566,13 +591,28 @@ export class Registrator {
 
 	#unregistered(
 		response: IncomingResponse | null,
-		cause?: JsSIP_C.causes
+		cause?: JsSIP_C.causes,
+		data?: { socketerror?: SocketError }
 	): void {
 		this.#registering = false;
 		this.#registered = false;
+
+		const lowerlayerdata = data || {};
+
 		this.#ua.unregistered({
+			...lowerlayerdata,
 			response: response || null,
 			cause: cause || null,
 		});
+	}
+
+	/**
+	 * The last socket error of the UA's transport, to be reported along with
+	 * a CONNECTION_ERROR (C5 extension).
+	 */
+	#socketErrorData(): { socketerror?: SocketError } | undefined {
+		const socketerror = this.#ua.transport?.socket_error;
+
+		return socketerror ? { socketerror } : undefined;
 	}
 }

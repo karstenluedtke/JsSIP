@@ -479,6 +479,7 @@ export type ConnectedEvent = TransportConnectedEvent;
 export type DisconnectEvent = TransportDisconnectedEvent;
 
 export type { RegisteredEvent };
+export type { SocketError } from './Transport';
 
 /**
  * Reported when a binding is gone, or could not be made.

@@ -63,6 +63,15 @@ export type TransportDisconnectedEvent = {
 	reason?: string;
 };
 
+/**
+ * The last error reported by the socket when it disconnected (C5 extension).
+ */
+export type SocketError = {
+	error: boolean;
+	code?: number;
+	reason?: string;
+};
+
 export type TransportDataEvent = {
 	transport: Transport;
 	message: string;
@@ -84,6 +93,8 @@ export class Transport {
 	#recovery_timer?: ReturnType<typeof setTimeout>;
 	#close_requested = false;
 	#textDecoder?: TextDecoder;
+	// Last socket error, reported with registration failures (C5 extension).
+	#lastSocketError: SocketError | null = null;
 
 	// NOTE: These are assigned by `UA` once the transport is in use.
 	declare onconnecting: (event: TransportConnectingEvent) => void;
@@ -160,6 +171,14 @@ export class Transport {
 		return this.#sockets;
 	}
 
+	/**
+	 * The error the socket reported when it last disconnected, if any, since
+	 * the last `connect()` (C5 extension).
+	 */
+	get socket_error(): SocketError | null {
+		return this.#lastSocketError;
+	}
+
 	get recovery_options(): RecoveryOptions {
 		return this.#recovery_options;
 	}
@@ -179,6 +198,7 @@ export class Transport {
 
 		this.#close_requested = false;
 		this.#status = C.STATUS_CONNECTING;
+		this.#lastSocketError = null;
 		this.onconnecting({
 			socket: this.#socket,
 			attempts: this.#recover_attempts,
@@ -330,6 +350,9 @@ export class Transport {
 
 	#onDisconnect(error: boolean, code?: number, reason?: string): void {
 		this.#status = C.STATUS_DISCONNECTED;
+		if (error) {
+			this.#lastSocketError = { error, code, reason };
+		}
 		this.ondisconnect({
 			socket: this.#socket,
 			error,
