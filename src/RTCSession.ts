@@ -531,6 +531,15 @@ export type SDPEvent = {
 };
 
 /**
+ * Reported when the RTCPeerConnection has created a local offer or answer,
+ * before it is set as local description. `desc` may be modified (C5
+ * extension).
+ */
+export type LocalDescriptionCreatedEvent = SDPEvent & {
+	desc: RTCSessionDescriptionInit;
+};
+
+/**
  * Reported for each ICE candidate gathered. Calling `ready` stops the
  * gathering and sends the description built so far.
  */
@@ -657,6 +666,16 @@ export type RTCSessionEventMap = {
 	 * `getUserMedia()` failed, and the call is given up.
 	 */
 	getusermediafailed: [error: unknown];
+	/**
+	 * The RTCPeerConnection created a local offer, before it is set as local
+	 * description. `desc` may be modified (C5 extension).
+	 */
+	'peerconnection:offercreated': [event: LocalDescriptionCreatedEvent];
+	/**
+	 * The RTCPeerConnection created a local answer, before it is set as local
+	 * description. `desc` may be modified (C5 extension).
+	 */
+	'peerconnection:answercreated': [event: LocalDescriptionCreatedEvent];
 	/**
 	 * `RTCPeerConnection.createOffer()` failed.
 	 */
@@ -2846,6 +2865,27 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 		}
 	}
 
+	/**
+	 * Emit 'peerconnection:offercreated' or 'peerconnection:answercreated'
+	 * (C5 extension).
+	 */
+	#emitLocalDescriptionCreated(desc: RTCSessionDescriptionInit): void {
+		const e: LocalDescriptionCreatedEvent = {
+			originator: 'local',
+			type: String(desc.type),
+			sdp: desc.sdp ?? '',
+			desc,
+		};
+
+		if (desc.type === 'offer') {
+			logger.debug('emit "peerconnection:offercreated"');
+			this.emit('peerconnection:offercreated', e);
+		} else if (desc.type === 'answer') {
+			logger.debug('emit "peerconnection:answercreated"');
+			this.emit('peerconnection:answercreated', e);
+		}
+	}
+
 	#createLocalDescription(
 		type: 'offer' | 'answer',
 		constraints: RTCOfferOptions | undefined
@@ -2894,6 +2934,8 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 				})
 				// Set local description.
 				.then(desc => {
+					this.#emitLocalDescriptionCreated(desc);
+
 					return connection.setLocalDescription(desc).catch(error => {
 						this.#rtcReady = true;
 
@@ -3930,10 +3972,16 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 						// Be ready for 200 with SDP after a 180/183 with SDP.
 						// We created a SDP 'answer' for it, so check the current signaling state.
 						if (this.#connection!.signalingState === 'stable') {
+							logger.debug('creating new offer in stable state');
+
 							return this.#connection!.createOffer(
 								this.#rtcOfferConstraints ?? undefined
 							)
-								.then(offer => this.#connection!.setLocalDescription(offer))
+								.then(offer => {
+									this.#emitLocalDescriptionCreated(offer);
+
+									return this.#connection!.setLocalDescription(offer);
+								})
 								.catch(error => {
 									this.#acceptAndTerminate(
 										response,
