@@ -67,6 +67,15 @@ export type TransportDisconnectedEvent = {
 	reason?: string;
 };
 
+/**
+ * The last error reported by the socket when it disconnected (C5 extension).
+ */
+export type SocketError = {
+	error: boolean;
+	code?: number;
+	reason?: string;
+};
+
 export type TransportDataEvent = {
 	transport: Transport;
 	message: string;
@@ -99,6 +108,8 @@ export class Transport extends EnhancedEventEmitter<TransportEvents> {
 	#recoveryTimer?: ReturnType<typeof setTimeout>;
 	#closeRequested = false;
 	#textDecoder?: TextDecoder;
+	// Last socket error, reported with registration failures (C5 extension).
+	#lastSocketError: SocketError | null = null;
 
 	constructor(
 		sockets: WeightedSocket | WeightedSocket[],
@@ -171,6 +182,14 @@ export class Transport extends EnhancedEventEmitter<TransportEvents> {
 		return this.#sockets;
 	}
 
+	/**
+	 * The error the socket reported when it last disconnected, if any, since
+	 * the last `connect()` (C5 extension).
+	 */
+	get socket_error(): SocketError | null {
+		return this.#lastSocketError;
+	}
+
 	get recovery_options(): RecoveryOptions {
 		return this.#recoveryOptions;
 	}
@@ -190,6 +209,7 @@ export class Transport extends EnhancedEventEmitter<TransportEvents> {
 
 		this.#closeRequested = false;
 		this.#status = Status.CONNECTING;
+		this.#lastSocketError = null;
 		this.emit('@connecting', {
 			socket: this.#socket,
 			attempts: this.#recoverAttempts,
@@ -341,6 +361,11 @@ export class Transport extends EnhancedEventEmitter<TransportEvents> {
 
 	#onDisconnect(error: boolean, code?: number, reason?: string): void {
 		this.#status = Status.DISCONNECTED;
+
+		if (error) {
+			this.#lastSocketError = { error, code, reason };
+		}
+
 		this.emit('@disconnect', {
 			socket: this.#socket,
 			error,
