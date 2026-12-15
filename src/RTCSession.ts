@@ -919,6 +919,18 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 	}
 
 	/**
+	 * Whether the given Content-Type is not one this session accepts for a
+	 * session description: `application/sdp`, with or without parameters
+	 * (C5 extension).
+	 */
+	isWrongContentType(contentType: string | undefined): boolean {
+		return (
+			contentType !== 'application/sdp' &&
+			!contentType?.startsWith('application/sdp;')
+		);
+	}
+
+	/**
 	 * Whether the session is in progress, so neither established nor ended.
 	 */
 	isInProgress(): boolean {
@@ -1155,7 +1167,7 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 			: undefined;
 
 		// Check body and content type.
-		if (request.body && contentType !== 'application/sdp') {
+		if (request.body && this.isWrongContentType(contentType)) {
 			request.reply(415);
 
 			return;
@@ -3111,7 +3123,7 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 		}
 
 		// Request with SDP.
-		if (contentType !== 'application/sdp') {
+		if (this.isWrongContentType(contentType)) {
 			logger.debug('invalid Content-Type');
 			request.reply(415);
 
@@ -3201,7 +3213,7 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 			return;
 		}
 
-		if (contentType !== 'application/sdp') {
+		if (this.isWrongContentType(contentType)) {
 			logger.debug('invalid Content-Type');
 
 			request.reply(415);
@@ -3967,7 +3979,9 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 				return;
 			} else if (
 				!response.hasHeader('Content-Type') ||
-				response.getHeader('Content-Type')!.toLowerCase() !== 'application/sdp'
+				this.isWrongContentType(
+					response.getHeader('Content-Type')!.toLowerCase()
+				)
 			) {
 				onFailed.call(this);
 
@@ -4130,8 +4144,9 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 					return;
 				} else if (
 					!response.hasHeader('Content-Type') ||
-					response.getHeader('Content-Type')!.toLowerCase() !==
-						'application/sdp'
+					this.isWrongContentType(
+						response.getHeader('Content-Type')!.toLowerCase()
+					)
 				) {
 					onFailed.call(this);
 
