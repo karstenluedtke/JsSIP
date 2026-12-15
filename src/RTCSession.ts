@@ -792,6 +792,8 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 	#videoMuted = false;
 	#localHold = false;
 	#remoteHold = false;
+	// REFER received without being put on hold before (C5 extension).
+	#referWithoutHold = false;
 	// Session timers (RFC 4028), which the constructor fills in from the UA
 	// configuration.
 	#sessionTimers: {
@@ -3208,8 +3210,9 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 		if (!request.body) {
 			this.#lateSdp = true;
 
-			if (this.#remoteHold) {
+			if (this.#remoteHold || this.#referWithoutHold) {
 				this.#remoteHold = false;
+				this.#referWithoutHold = false;
 				this.#onunhold('remote');
 			}
 
@@ -3508,8 +3511,9 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 					throw new Error('terminated');
 				}
 
-				if (this.#remoteHold === true && hold === false) {
+				if ((this.#remoteHold || this.#referWithoutHold) && hold === false) {
 					this.#remoteHold = false;
+					this.#referWithoutHold = false;
 					this.#onunhold('remote');
 				} else if (this.#remoteHold === false && hold === true) {
 					this.#remoteHold = true;
@@ -3608,6 +3612,8 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 			) {
 				return false;
 			}
+
+			this.#referWithoutHold = !this.#remoteHold;
 
 			const session = new RTCSession(this.#ua);
 
