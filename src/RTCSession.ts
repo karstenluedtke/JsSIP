@@ -24,6 +24,7 @@ import type {
 	IncomingRequest,
 	IncomingResponse,
 	OutgoingRequest,
+	SDP,
 } from './SIPMessage';
 import * as Timers from './Timers';
 import * as Transactions from './Transactions';
@@ -1042,6 +1043,14 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 			sdp.media = [sdp.media];
 		}
 
+		// The initial offer may already put us on hold (C5 extension).
+		const remotehold = !this.#late_sdp && this.#isRemoteHoldSdp(sdp);
+
+		if (remotehold) {
+			logger.warn(`answer(): remoteHold = ${remotehold}`);
+			this.#remoteHold = true;
+		}
+
 		// Go through all medias in SDP to find offered capabilities to answer with.
 		for (const m of sdp.media) {
 			if (m.type === 'audio') {
@@ -1152,7 +1161,7 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				}
 
 				this.#localMediaStream = stream ?? null;
-				if (stream) {
+				if (stream && !remotehold) {
 					this.#addTracksAudioFirst(stream);
 				}
 			})
@@ -1218,6 +1227,10 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				this.#connecting(request);
 
 				if (!this.#late_sdp) {
+					if (remotehold && this.#localMediaStream) {
+						this.#assignTracksToTransceivers(this.#localMediaStream);
+					}
+
 					return this.#createLocalDescription(
 						'answer',
 						rtcAnswerConstraints
@@ -1919,6 +1932,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 								status_code: 400,
 							});
 							break;
+						}
+
+						const remotehold = this.#isRemoteHoldSdp(request.parseSDP());
+
+						if (remotehold) {
+							logger.warn(`receiveRequest(ACK): remoteHold = ${remotehold}`);
+							this.#remoteHold = true;
 						}
 
 						const e: SDPEvent = {
@@ -2834,21 +2854,43 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 		}
 	}
 
-	#processInDialogSdpOffer(request: IncomingRequest): Promise<unknown> {
-		logger.debug('_processInDialogSdpOffer()');
+	/**
+	 * Whether the SDP puts us on hold: every audio/video stream is sendonly or
+	 * inactive, or has the connection address 0.0.0.0 (RFC 2543).
+	 */
+	#isRemoteHoldSdp(sdp: SDP | null | undefined): boolean {
+		if (!sdp) {
+			logger.warn(`_isRemoteHoldSdp(): no sdp: ${String(typeof sdp)}`);
 
-		const sdp = request.parseSDP();
+			return false;
+		} else if (!sdp.media) {
+			logger.warn(
+				`_isRemoteHoldSdp(): no media in sdp: ${JSON.stringify(sdp)}`
+			);
+
+			return false;
+		}
 
 		let hold = false;
+		let conn: { ip?: string } | undefined = sdp['connection'];
+		const media = Array.isArray(sdp.media) ? sdp.media : [sdp.media];
 
-		for (const m of sdp.media) {
+		for (const m of media) {
 			if (!holdMediaTypes.includes(m.type)) {
 				continue;
 			}
 
+			if (m['connection']) {
+				conn = m['connection'];
+			}
+
 			const direction = m.direction || sdp.direction || 'sendrecv';
 
+			logger.debug(`_isRemoteHoldSdp(): ${String(conn?.ip)} ${direction}`);
+
 			if (direction === 'sendonly' || direction === 'inactive') {
+				hold = true;
+			} else if (conn?.ip === '0.0.0.0') {
 				hold = true;
 			}
 			// If at least one of the streams is active don't emit 'hold'.
@@ -2857,6 +2899,66 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				break;
 			}
 		}
+
+		logger.debug(`_isRemoteHoldSdp(): ${hold}`);
+
+		return hold;
+	}
+
+	/**
+	 * Answering an initial offer that puts us on hold, the local tracks were
+	 * not added before setRemoteDescription(), as the transceivers would not
+	 * have matched the recvonly direction and additional ones had been
+	 * created. Since we still might need our tracks after the remote resume,
+	 * assign them now to the transceivers setRemoteDescription() has created.
+	 */
+	#assignTracksToTransceivers(stream: MediaStream): void {
+		const transceivers = this.#connection!.getTransceivers();
+		let audiotracks = stream.getAudioTracks();
+		let videotracks = stream.getVideoTracks();
+
+		logger.debug(
+			`answer(remotehold): ${transceivers.length} transceivers, ${
+				audiotracks.length
+			} audio ${videotracks.length} video tracks`
+		);
+
+		for (const xcvr of transceivers) {
+			const kind = xcvr?.receiver?.track?.kind;
+			let track: MediaStreamTrack | undefined;
+
+			if (kind === 'audio' && audiotracks.length > 0) {
+				track = audiotracks[0];
+				audiotracks = audiotracks.slice(1);
+			} else if (kind === 'video' && videotracks.length > 0) {
+				track = videotracks[0];
+				videotracks = videotracks.slice(1);
+			}
+
+			if (track) {
+				const d = `${kind} track ${track.id} ${track.label}`;
+
+				logger.debug(`answer(remotehold): assigning ${d} to sender`);
+				xcvr.sender
+					.replaceTrack(track)
+					.then(() => {
+						logger.debug(`answer(remotehold): ${d} assigned to sender`);
+					})
+					.catch(error => {
+						logger.error(
+							`answer(remotehold): assigning ${d} error: ${String(error)}`
+						);
+					});
+			}
+		}
+	}
+
+	#processInDialogSdpOffer(request: IncomingRequest): Promise<unknown> {
+		logger.debug('_processInDialogSdpOffer()');
+
+		const sdp = request.parseSDP();
+
+		const hold = this.#isRemoteHoldSdp(sdp);
 
 		const e: SDPEvent = {
 			originator: 'remote',
@@ -3441,6 +3543,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				// An error on dialog creation will fire 'failed' event.
 				if (!this.#createDialog(response, 'UAC')) {
 					break;
+				}
+
+				const remotehold = this.#isRemoteHoldSdp(response.parseSDP());
+
+				if (remotehold) {
+					logger.warn(`receiveInviteResponse(2xx): remoteHold = ${remotehold}`);
+					this.#remoteHold = true;
 				}
 
 				const e: SDPEvent = {
