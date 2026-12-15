@@ -17,6 +17,12 @@ const C = {
  * `RTCSession` is ported to TypeScript.
  */
 export interface ReferNotifierSession {
+	/**
+	 * Read to skip the NOTIFY once the session is terminated (C5 extension).
+	 */
+	readonly status?: number;
+	readonly C?: { readonly STATUS_TERMINATED: number };
+
 	sendRequest(method: string, options?: DialogSendRequestOptions): void;
 }
 
@@ -58,6 +64,15 @@ export class ReferNotifier {
 		logger.debug('notify()');
 
 		if (this.#active === false) {
+			return;
+		}
+
+		if (
+			this.#session.C &&
+			this.#session.status === this.#session.C.STATUS_TERMINATED
+		) {
+			logger.debug('notify(): session already terminated');
+
 			return;
 		}
 
