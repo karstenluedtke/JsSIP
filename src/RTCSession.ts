@@ -1165,7 +1165,23 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				this.#connectionPromiseQueue = this.#connectionPromiseQueue
 					.then(() => this.#connection!.setRemoteDescription(offer))
 					.catch(error => {
-						request.reply(488);
+						logger.warn(
+							'answer: setRemoteDescription error:%o, offending %s: %s',
+							error,
+							offer.type,
+							offer.sdp
+						);
+
+						const responseExtraHeaders = [];
+						const diagnostics = this.#pcDiagString(error);
+
+						if (diagnostics) {
+							responseExtraHeaders.push(
+								`Warning: 399 webrtc.local "${diagnostics}"`
+							);
+						}
+
+						request.reply(488, null, responseExtraHeaders);
 
 						this.#failed('system', null, JsSIP_C.causes.WEBRTC_ERROR);
 
@@ -1916,6 +1932,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 								}
 							})
 							.catch(error => {
+								logger.warn(
+									'receiveRequest: setRemoteDescription error:%o, offending %s: %s',
+									error,
+									answer.type,
+									answer.sdp
+								);
+
 								this.terminate({
 									cause: JsSIP_C.causes.BAD_MEDIA_DESCRIPTION,
 									status_code: 488,
@@ -2376,6 +2399,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 						this.#rtcReady = true;
 
 						logger.warn(
+							'createLocalDescription: setLocalDescription error:%o, offending %s: %s',
+							error,
+							desc.type,
+							desc.sdp
+						);
+
+						logger.warn(
 							'emit "peerconnection:setlocaldescriptionfailed" [error:%o]',
 							error
 						);
@@ -2798,7 +2828,21 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				}
 
 				return this.#connection!.setRemoteDescription(offer).catch(error => {
-					request.reply(488);
+					logger.warn(
+						'processInDialogSdpOffer: setRemoteDescription error:%o, offending %s: %s',
+						error,
+						offer.type,
+						offer.sdp
+					);
+
+					const extraHeaders = [];
+					const diagnostics = this.#pcDiagString(error);
+
+					if (diagnostics) {
+						extraHeaders.push(`Warning: 399 webrtc.local "${diagnostics}"`);
+					}
+
+					request.reply(488, null, extraHeaders);
 					logger.warn(
 						'emit "peerconnection:setremotedescriptionfailed" [error:%o]',
 						error
@@ -3286,6 +3330,12 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 					.then(() => this.#progress('remote', response))
 					.catch(error => {
 						logger.warn(
+							'receiveInviteResponse: setRemoteDescription error:%o, offending %s: %s',
+							error,
+							answer.type,
+							answer.sdp
+						);
+						logger.warn(
 							'emit "peerconnection:setremotedescriptionfailed" [error:%o]',
 							error
 						);
@@ -3337,7 +3387,12 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 							)
 								.then(offer => this.#connection!.setLocalDescription(offer))
 								.catch(error => {
-									this.#acceptAndTerminate(response, 500, error.toString());
+									this.#acceptAndTerminate(
+										response,
+										500,
+										'Not Acceptable Here',
+										error
+									);
 									this.#failed('local', response, JsSIP_C.causes.WEBRTC_ERROR);
 								});
 						}
@@ -3355,7 +3410,18 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 								this.#confirmed('local');
 							})
 							.catch(error => {
-								this.#acceptAndTerminate(response, 488, 'Not Acceptable Here');
+								logger.warn(
+									'receiveInviteResponse: setRemoteDescription error:%o, offending %s: %s',
+									error,
+									answer.type,
+									answer.sdp
+								);
+								this.#acceptAndTerminate(
+									response,
+									488,
+									'Not Acceptable Here',
+									error
+								);
 								this.#failed(
 									'remote',
 									response,
@@ -3491,6 +3557,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 					}
 				})
 				.catch(error => {
+					logger.warn(
+						'sendReinvite: setRemoteDescription error:%o, offending %s: %s',
+						error,
+						answer.type,
+						answer.sdp
+					);
+
 					onFailed.call(this);
 
 					logger.warn(
@@ -3649,6 +3722,13 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 						}
 					})
 					.catch(error => {
+						logger.warn(
+							'sendUpdate: setRemoteDescription error:%o, offending %s: %s',
+							error,
+							answer.type,
+							answer.sdp
+						);
+
 						onFailed.call(this);
 
 						logger.warn(
@@ -3675,7 +3755,8 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 	#acceptAndTerminate(
 		response: IncomingResponse,
 		status_code?: number,
-		reason_phrase?: string
+		reason_phrase?: string,
+		local_error?: unknown
 	): void {
 		logger.debug('acceptAndTerminate()');
 
@@ -3683,9 +3764,18 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 
 		if (status_code) {
 			reason_phrase = reason_phrase || JsSIP_C.REASON_PHRASE[status_code] || '';
-			extraHeaders.push(
-				`Reason: SIP ;cause=${status_code}; text="${reason_phrase}"`
-			);
+
+			const diagnostics = local_error ? this.#pcDiagString(local_error) : '';
+
+			if (diagnostics) {
+				extraHeaders.push(
+					`Reason: SIP ;cause=${status_code}; text="${reason_phrase}"; x-diagnostics="${diagnostics}"`
+				);
+			} else {
+				extraHeaders.push(
+					`Reason: SIP ;cause=${status_code}; text="${reason_phrase}"`
+				);
+			}
 		}
 
 		// An error on dialog creation will fire 'failed' event.
@@ -3698,6 +3788,26 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 
 		// Update session status.
 		this.#status = Status.TERMINATED;
+	}
+
+	/**
+	 * A short text of the given RTCPeerConnection error, to be put in quotes in
+	 * SIP header fields (C5 extension).
+	 */
+	#pcDiagString(error: unknown): string {
+		let diagnostics = String(error);
+
+		if (diagnostics) {
+			diagnostics = diagnostics.replace(/"/g, "'");
+
+			const matches = /Failed to set .* sdp:...........*$/.exec(diagnostics);
+
+			if (matches?.[0]) {
+				diagnostics = matches[0];
+			}
+		}
+
+		return diagnostics;
 	}
 
 	/**
