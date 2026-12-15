@@ -163,6 +163,11 @@ export enum causes {
 	 * The session ended due to loss of RTP.
 	 */
 	RTP_TIMEOUT = 'RTP Timeout',
+	/**
+	 * A 2xx response to REGISTER carried no Contact header field pointing to
+	 * this UA (C5 extension).
+	 */
+	MISSING_CONTACT = 'Missing Contact',
 }
 
 /**

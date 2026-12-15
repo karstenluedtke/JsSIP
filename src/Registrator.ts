@@ -314,6 +314,8 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 				this.#registrationTimer = undefined;
 			}
 
+			const registrationPending = this.#registering;
+
 			switch (true) {
 				case /^1[0-9]{2}$/.test(String(response.status_code)): {
 					// Ignore provisional responses.
@@ -327,6 +329,10 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 						logger.debug(
 							'no Contact header in response to REGISTER, response ignored'
 						);
+
+						if (registrationPending) {
+							this.#registrationFailure(response, Cause.MISSING_CONTACT);
+						}
 
 						break;
 					}
@@ -352,6 +358,10 @@ export class Registrator extends EnhancedEventEmitter<RegistratorEvents> {
 
 					if (!contact) {
 						logger.debug('no Contact header pointing to us, response ignored');
+
+						if (registrationPending) {
+							this.#registrationFailure(response, Cause.MISSING_CONTACT);
+						}
 
 						break;
 					}
