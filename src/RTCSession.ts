@@ -3381,6 +3381,31 @@ export class RTCSession extends EventEmitter<RTCSessionEventMap> {
 				});
 
 				this.#connectionPromiseQueue = this.#connectionPromiseQueue
+					.then(() => {
+						// Be ready for another 180/183 with SDP (C5 extension).
+						// We created a SDP 'answer' for the previous one, so check the
+						// current signaling state.
+						if (this.#connection!.signalingState === 'stable') {
+							logger.debug('creating new offer in stable state');
+
+							return this.#connection!.createOffer(
+								this.#rtcOfferConstraints ?? undefined
+							)
+								.then(offer => {
+									this.#emitLocalDescriptionCreated(offer);
+
+									return this.#connection!.setLocalDescription(offer);
+								})
+								.catch(error => {
+									logger.warn(
+										'receiveInviteResponse: createOffer error:%o',
+										error
+									);
+								});
+						}
+
+						return undefined;
+					})
 					.then(() => this.#connection!.setRemoteDescription(answer))
 					.then(() => this.#progress('remote', response))
 					.catch(error => {
