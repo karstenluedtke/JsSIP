@@ -3732,6 +3732,17 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 	 * - Kept out of `receiveRequest()`, which is for requests that arrive
 	 *   within the dialog.
 	 */
+	/**
+	 * Take over an INVITE with Replaces whose dialog the UA does not know,
+	 * once the application named this session in the UA's `sessionNeeded`
+	 * event (C5 extension).
+	 *
+	 * @internal
+	 */
+	receiveReplaces(request: IncomingRequest): void {
+		this.#receiveReplaces(request);
+	}
+
 	#receiveReplaces(request: IncomingRequest): void {
 		logger.debug('receiveReplaces()');
 
