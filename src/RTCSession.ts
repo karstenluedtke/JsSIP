@@ -2275,7 +2275,17 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 	): DialogRequestSender | undefined {
 		logger.debug('createRequestSender()');
 
-		return this.#getCurrentDialog()?.createRequestSender(method, options);
+		const requestSender = this.#getCurrentDialog()?.createRequestSender(
+			method,
+			options
+		);
+
+		// For the 491 handling (C5 extension).
+		if (requestSender) {
+			requestSender.session = this;
+		}
+
+		return requestSender;
 	}
 
 	/**
