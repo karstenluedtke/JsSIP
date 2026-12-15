@@ -2463,6 +2463,10 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 					if (this.#status === Status.CONFIRMED) {
 						this.#receiveReinvite(request);
 					} else {
+						logger.warn(
+							'receiveRequest: received INVITE in state %d',
+							this.#status
+						);
 						request.reply(403, 'Wrong Status');
 					}
 
@@ -3578,7 +3582,13 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 			return;
 		}
 
-		if (this.#status !== Status.CONFIRMED) {
+		// Call pickup: an early outgoing call can be replaced too (C5 extension).
+		if (
+			this.#status !== Status.CONFIRMED &&
+			this.#status !== Status.INVITE_SENT &&
+			this.#status !== Status.PROVISIONAL_RESPONSE_RECEIVED
+		) {
+			logger.warn('receiveReplaces() in state %d', this.#status);
 			request.reply(403, 'Wrong Status');
 
 			return;
@@ -3589,9 +3599,13 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 			initCallback?: InitCallback
 		): false | void {
 			if (
+				this.#status !== Status.INVITE_SENT &&
+				this.#status !== Status.PROVISIONAL_RESPONSE_RECEIVED &&
 				this.#status !== Status.WAITING_FOR_ACK &&
 				this.#status !== Status.CONFIRMED
 			) {
+				logger.warn('receiveReplaces.accept() in state %d', this.#status);
+
 				return false;
 			}
 
