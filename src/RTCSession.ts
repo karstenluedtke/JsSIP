@@ -1871,14 +1871,26 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 	/**
 	 * Answer the senders the given child asks for, which is how anything the
 	 * call owns gets a request out.
+	 *
+	 * @param notWhenTerminated - Send nothing once the session is terminated
+	 *   (C5 extension, for the NOTIFYs of a ReferNotifier).
 	 */
-	#serveRequestSenders(child: {
-		on(
-			eventName: '@getrequestsender',
-			listener: (...args: GetRequestSender) => void
-		): unknown;
-	}): void {
+	#serveRequestSenders(
+		child: {
+			on(
+				eventName: '@getrequestsender',
+				listener: (...args: GetRequestSender) => void
+			): unknown;
+		},
+		notWhenTerminated = false
+	): void {
 		child.on('@getrequestsender', (method, options, callback) => {
+			if (notWhenTerminated && this.#status === Status.TERMINATED) {
+				logger.debug(`${method}: session already terminated, not sent`);
+
+				return;
+			}
+
 			const requestSender = this.createRequestSender(method, options);
 
 			// Without a dialog there is nothing to send within, which leaves the
@@ -3352,7 +3364,7 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 
 		const notifier = new RTCSession_ReferNotifier(request.cseq!);
 
-		this.#serveRequestSenders(notifier);
+		this.#serveRequestSenders(notifier, true);
 
 		// The subscription starts with a 100, which the notifier only sends
 		// once it has somewhere to send it.
