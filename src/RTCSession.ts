@@ -3615,7 +3615,9 @@ export class RTCSession extends EnhancedEventEmitter<RTCSessionEventMap> {
 
 			// Terminate the current session when the new one is confirmed.
 			session.on('confirmed', () => {
-				this.terminate();
+				if (this.#status !== Status.TERMINATED) {
+					this.terminate();
+				}
 			});
 
 			session.init_incoming(request, initCallback);
