@@ -557,7 +557,7 @@ function peg$parse(input, options) {
   const peg$e36 = peg$literalExpectation("sips", true);
   const peg$e37 = peg$literalExpectation("sip", true);
   const peg$e38 = peg$literalExpectation("@", false);
-  const peg$e39 = peg$classExpectation(["$", "&", ["+", ","], "/", ";", "=", "?"], false, false, false);
+  const peg$e39 = peg$classExpectation([["#", "$"], "&", ["+", ","], "/", ";", "=", "?"], false, false, false);
   const peg$e40 = peg$classExpectation(["$", "&", ["+", ","], "="], false, false, false);
   const peg$e41 = peg$literalExpectation(".", false);
   const peg$e42 = peg$classExpectation(["-", ["0", "9"], ["A", "Z"], "_", ["a", "z"]], false, false, false);
@@ -2384,7 +2384,7 @@ function peg$parse(input, options) {
     let s0;
 
     s0 = input.charAt(peg$currPos);
-    if ((peg$charCode = s0.charCodeAt(0), peg$charCode === 36 || peg$charCode === 38 || (peg$charCode >= 43 && peg$charCode <= 44) || peg$charCode === 47 || peg$charCode === 59 || peg$charCode === 61 || peg$charCode === 63)) {
+    if ((peg$charCode = s0.charCodeAt(0), (peg$charCode >= 35 && peg$charCode <= 36) || peg$charCode === 38 || (peg$charCode >= 43 && peg$charCode <= 44) || peg$charCode === 47 || peg$charCode === 59 || peg$charCode === 61 || peg$charCode === 63)) {
       peg$currPos++;
     } else {
       s0 = peg$FAILED;
