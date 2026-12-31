@@ -44,6 +44,7 @@ import {
 	type TransportConnectingEvent,
 	type TransportDataEvent,
 	type TransportDisconnectedEvent,
+	type TransportReconnectingEvent,
 } from './Transport';
 import type { UACore } from './UACore';
 import { URI } from './URI';
@@ -437,6 +438,11 @@ export type ConnectedEvent = TransportConnectedEvent;
  */
 export type DisconnectEvent = TransportDisconnectedEvent;
 
+/**
+ * Reported when the UA is about to reconnect (C5 extension).
+ */
+export type ReconnectingEvent = TransportReconnectingEvent;
+
 export type { RegisteredEvent };
 export type { SocketError } from './Transport';
 
@@ -566,6 +572,11 @@ export type UAEventMap = {
 	 * connection dropped. The UA keeps trying to recover it on its own.
 	 */
 	disconnected: [event: DisconnectEvent];
+	/**
+	 * The transport is about to reconnect, `connecting` follows. A listener can
+	 * change the socket with `overrideSocket()`, synchronously (C5 extension).
+	 */
+	reconnecting: [event: ReconnectingEvent];
 	/**
 	 * The UA is registered.
 	 */
@@ -2040,6 +2051,10 @@ export class UA extends EnhancedEventEmitter<UAEventMap> implements UACore {
 			if (this.#status !== Status.USER_CLOSED) {
 				this.#status = Status.NOT_READY;
 			}
+		});
+
+		this.#transport.on('@reconnecting', data => {
+			this.emit('reconnecting', data);
 		});
 
 		this.#transport.on('@data', data => {

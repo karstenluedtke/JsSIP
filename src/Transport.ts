@@ -54,6 +54,34 @@ export type TransportConnectingEvent = {
 };
 
 /**
+ * Reported before each recovery attempt, ahead of `connecting` (C5 extension).
+ */
+export type TransportReconnectingEvent = {
+	/**
+	 * The socket chosen for this attempt.
+	 */
+	socket: Socket;
+	attempts: number;
+	/**
+	 * The socket that was in use before.
+	 */
+	previousSocket: Socket;
+	/**
+	 * Use the given socket for this attempt instead.
+	 *
+	 * @remarks
+	 * - Must be called synchronously, within the event listener.
+	 * - The socket is not added to the configured ones, so the next recovery
+	 *   chooses among those again.
+	 *
+	 * @throws
+	 * - `TypeError` if the socket is not valid.
+	 * - `Error` if called after the event, or once connecting.
+	 */
+	overrideSocket: (socket: Socket) => void;
+};
+
+/**
  * `socket` holds the `Transport` itself, not the underlying socket.
  */
 export type TransportConnectedEvent = {
@@ -89,6 +117,7 @@ export type TransportEvents = {
 	'@connecting': [event: TransportConnectingEvent];
 	'@connect': [event: TransportConnectedEvent];
 	'@disconnect': [event: TransportDisconnectedEvent];
+	'@reconnecting': [event: TransportReconnectingEvent];
 	'@data': [event: TransportDataEvent];
 };
 
@@ -300,11 +329,43 @@ export class Transport extends EnhancedEventEmitter<TransportEvents> {
 				!this.#closeRequested &&
 				!(this.isConnected() || this.isConnecting())
 			) {
+				const previousSocket = this.#socket;
+
 				// Get the next available socket with higher weight.
 				this.#socket = this.#getSocket();
 
-				// Connect the socket.
-				this.connect();
+				let overridable = true;
+
+				try {
+					this.emit('@reconnecting', {
+						socket: this.#socket,
+						attempts: this.#recoverAttempts,
+						previousSocket,
+						overrideSocket: (socket: Socket) => {
+							if (!overridable || this.#status !== Status.DISCONNECTED) {
+								throw new Error(
+									"overrideSocket() must be called within the 'reconnecting' event, before connecting"
+								);
+							}
+
+							if (!isSocket(socket)) {
+								throw new TypeError(
+									"Invalid argument. invalid 'JsSIP.Socket' instance"
+								);
+							}
+
+							this.#socket = socket;
+						},
+					});
+				} finally {
+					// Recovery goes on even if a listener throws.
+					overridable = false;
+
+					// Connect the socket, unless a listener closed the transport.
+					if (!this.#closeRequested) {
+						this.connect();
+					}
+				}
 			}
 		}, k * 1000);
 	}
